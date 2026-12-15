@@ -176,38 +176,6 @@ jobs:
 
         echo "===== PACKAGES ====="
         git -C feeds/packages log -1 --format='%H %cs %s'
-    
-    # 检查 LuCI 版本生成规则
-
-    - name: Inspect LuCI version rules
-      run: |
-        cd openwrt
-
-        echo "===== luci.mk lines 100-175 ====="
-        sed -n '100,175p' feeds/luci/luci.mk
-
-        echo "===== findrev definition ====="
-        grep -n -A15 -B5 'findrev' feeds/luci/luci.mk || true
-
-        echo "===== luci-base Makefile ====="
-        cat feeds/luci/modules/luci-base/Makefile
-
-        echo "===== Search version definitions ====="
-        grep -nE 'PKG_VERSION|PKG_RELEASE|VERSION|PKG_SOURCE' feeds/luci/modules/luci-base/Makefile || true
-
-        echo "===== APK version handling ====="
-        sed -n '150,170p' feeds/luci/luci.mk
-        grep -Rns 'apk mkpkg\|PKG_VERSION.*VERSION\|VERSION.*PKG_VERSION' include package | head -50 || true
-        echo "===== package-ipkg.mk APK section ====="
-        sed -n '380,445p' include/package-ipkg.mk
-
-        echo "===== package-defaults.mk ====="
-        sed -n '1,40p' include/package-defaults.mk
-
-        echo "===== APK version variables ====="
-        grep -Rns 'PKG_APK_VERSION' include
-        echo "===== Inspection completed ====="
-        exit 1
 
     # 加载自定义配置文件（包括 .config 和 files）
     - name: Load custom configuration
