@@ -71,6 +71,29 @@ rm -rf feeds/small/luci-app-ssr-plus
 
 set -e
 
+# ---------------------------
+# 补齐 Dockerman 所需的 luci-lib-docker
+# kenzo 的 luci-app-dockerman 声明依赖此独立软件包
+# ---------------------------
+DOCKER_LIB_TMP="$(mktemp -d)"
+git clone --depth=1 https://github.com/lisaac/luci-lib-docker.git "$DOCKER_LIB_TMP/repo"
+
+if [ ! -f "$DOCKER_LIB_TMP/repo/collections/luci-lib-docker/Makefile" ]; then
+    echo "❌ luci-lib-docker 仓库结构不符合预期，停止编译"
+    rm -rf "$DOCKER_LIB_TMP"
+    exit 1
+fi
+
+rm -rf package/luci-lib-docker
+cp -a "$DOCKER_LIB_TMP/repo/collections/luci-lib-docker" package/luci-lib-docker
+rm -rf "$DOCKER_LIB_TMP"
+
+echo "===== luci-lib-docker 检查 ====="
+test -f package/luci-lib-docker/Makefile
+grep -nE '^(PKG_NAME|LUCI_TITLE|LUCI_DEPENDS)' package/luci-lib-docker/Makefile || true
+echo "✅ luci-lib-docker 已加入 package/luci-lib-docker"
+
+
 # 通用函数: 从指定仓库、commit 拉取某个目录
 fetch_repo_dir() {
     local REPO_URL=$1   # 仓库地址
@@ -171,3 +194,13 @@ sed -i 's/sing-box (>=1.15.0_alpha13-r2)/sing-box (>=1.15.0_alpha13)/' \
 echo "===== HomeProxy sing-box 依赖检查 ====="
 grep 'LUCI_EXTRA_DEPENDS' \
     feeds/small/luci-app-homeproxy/Makefile
+
+
+# 检查 FChomo 是否存在自依赖；若有，先在日志中定位，不自动改写上游 Makefile
+echo "===== FChomo dependency check ====="
+find feeds package -path '*/luci-app-fchomo/Makefile' -type f -print 2>/dev/null |
+while IFS= read -r f; do
+    echo "--- $f"
+    grep -nE '(^|[[:space:]])(LUCI_)?DEPENDS.*luci-app-fchomo|luci-app-fchomo.*(LUCI_)?DEPENDS' "$f" || true
+done
+
