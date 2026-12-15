@@ -178,18 +178,26 @@ jobs:
         git -C feeds/packages log -1 --format='%H %cs %s'
     
     # 检查 LuCI 版本生成规则
+
     - name: Inspect LuCI version rules
       run: |
         cd openwrt
 
-        echo "===== luci.mk ====="
-        grep -nE 'PKG_VERSION|PKG_SRC_VERSION|PKG_APK_VERSION|VERSION:=' feeds/luci/luci.mk
+        echo "===== luci.mk lines 100-175 ====="
+        sed -n '100,175p' feeds/luci/luci.mk
+
+        echo "===== findrev definition ====="
+        grep -n -A15 -B5 'findrev' feeds/luci/luci.mk || true
 
         echo "===== luci-base Makefile ====="
-        grep -nE 'PKG_VERSION|PKG_RELEASE|VERSION' feeds/luci/modules/luci-base/Makefile
+        cat feeds/luci/modules/luci-base/Makefile
 
-        echo "===== Stop after inspection ====="
+        echo "===== Search version definitions ====="
+        grep -nE 'PKG_VERSION|PKG_RELEASE|VERSION|PKG_SOURCE' feeds/luci/modules/luci-base/Makefile || true
+
+        echo "===== Inspection completed ====="
         exit 1
+
 
     # 加载自定义配置文件（包括 .config 和 files）
     - name: Load custom configuration
