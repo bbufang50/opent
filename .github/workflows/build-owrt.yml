@@ -198,7 +198,14 @@ jobs:
         echo "===== APK version handling ====="
         sed -n '150,170p' feeds/luci/luci.mk
         grep -Rns 'apk mkpkg\|PKG_VERSION.*VERSION\|VERSION.*PKG_VERSION' include package | head -50 || true
+        echo "===== package-ipkg.mk APK section ====="
+        sed -n '380,445p' include/package-ipkg.mk
 
+        echo "===== package-defaults.mk ====="
+        sed -n '1,40p' include/package-defaults.mk
+
+        echo "===== APK version variables ====="
+        grep -Rns 'PKG_APK_VERSION' include
         echo "===== Inspection completed ====="
         exit 1
 
