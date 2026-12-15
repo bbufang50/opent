@@ -195,9 +195,12 @@ jobs:
         echo "===== Search version definitions ====="
         grep -nE 'PKG_VERSION|PKG_RELEASE|VERSION|PKG_SOURCE' feeds/luci/modules/luci-base/Makefile || true
 
+        echo "===== APK version handling ====="
+        sed -n '150,170p' feeds/luci/luci.mk
+        grep -Rns 'apk mkpkg\|PKG_VERSION.*VERSION\|VERSION.*PKG_VERSION' include package | head -50 || true
+
         echo "===== Inspection completed ====="
         exit 1
-
 
     # 加载自定义配置文件（包括 .config 和 files）
     - name: Load custom configuration
