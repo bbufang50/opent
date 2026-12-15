@@ -162,6 +162,20 @@ jobs:
         cd openwrt
         ./scripts/feeds install -a
         df -hT
+   
+    # 记录 LEDE 和 feeds 版本
+    - name: Record source revisions
+      run: |
+        cd openwrt
+
+        echo "===== LEDE ====="
+        git log -1 --format='%H %cs %s'
+
+        echo "===== LUCI ====="
+        git -C feeds/luci log -1 --format='%H %cs %s'
+
+        echo "===== PACKAGES ====="
+        git -C feeds/packages log -1 --format='%H %cs %s'
 
     # 加载自定义配置文件（包括 .config 和 files）
     - name: Load custom configuration
