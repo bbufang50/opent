@@ -260,20 +260,45 @@ jobs:
       
     - name: Prepare artifact
       run: |
+        set -euo pipefail
         cd ./openwrt/bin
-        mkdir -p ./firmware
-        mkdir -p ./package
-        rm -rf $(find ../bin/targets/ -name "packages" -o -name "*.buildinfo" -o -name "sha256sums" -o -name "*.manifest")
-        cp -rf $(find ../bin/targets/ -type f) ./firmware/
-        cp -rf $(find ../bin/packages/ -type f -name "*.ipk") ./package/
-        cd ./package
-        tar -zcvf IPK.tar.gz *
-        mv -f IPK.tar.gz ../
+
+        mkdir -p ./firmware ./package
+
+        # 清理固件目录中的软件包索引和构建元数据
+        find ../bin/targets/ -type d -name packages -prune -exec rm -rf {} +
+        find ../bin/targets/ -type f \( -name "*.buildinfo" -o -name "sha256sums" -o -name "*.manifest" \) -delete
+
+        # 收集 ARM 固件文件
+        mapfile -d '' TARGET_FILES < <(find ../bin/targets/ -type f -print0)
+        if [ "${#TARGET_FILES[@]}" -eq 0 ]; then
+          echo "ERROR: 没有找到 ARM 固件文件"
+          exit 1
+        fi
+        cp -f "${TARGET_FILES[@]}" ./firmware/
+
+        # 同时兼容新格式 APK 和旧格式 IPK
+        mapfile -d '' PACKAGE_FILES < <(
+          find ../bin/packages/ -type f \( -name "*.apk" -o -name "*.ipk" \) -print0
+        )
+        if [ "${#PACKAGE_FILES[@]}" -eq 0 ]; then
+          echo "ERROR: 没有找到 APK 或 IPK 软件包"
+          exit 1
+        fi
+        echo "找到 ${#PACKAGE_FILES[@]} 个 APK/IPK 软件包"
+        cp -f "${PACKAGE_FILES[@]}" ./package/
+
+        # 在 package 目录内生成压缩包，保留原始软件包文件
+        tar -czf ./package/Packages_APK_IPK.tar.gz --exclude=Packages_APK_IPK.tar.gz -C ./package .
+
+        echo "===== Artifact summary ====="
+        find ./firmware -maxdepth 1 -type f -printf '%f\n' | head -n 30
+        ls -lh ./package/Packages_APK_IPK.tar.gz
 
     - name: Deliver package
       uses: actions/upload-artifact@v4
       with:
-        name: ARMv8_IPK ${{ env.FILE_DATE }}
+        name: ARMv8_Packages_APK_IPK ${{ env.FILE_DATE }}
         path: ./openwrt/bin/package/
 
     - name: Deliver firmware
@@ -541,18 +566,45 @@ jobs:
 
     - name: Prepare artifact
       run: |
+        set -euo pipefail
         cd ./openwrt/bin
-        mkdir -p ./firmware
-        mkdir -p ./package
-        rm -rf $(find ../bin/targets/ -name "packages" -o -name "*.buildinfo" -o -name "sha256sums" -o -name "*.manifest")
-        cp -rf $(find ../bin/targets/ -type f -name "*combined*") ./firmware/
-        cp -rf $(find ../bin/packages/ -type f -name "*.ipk") ./package/
-#        mv -f IPK.tar.gz ../firmware/
+
+        mkdir -p ./firmware ./package
+
+        # 清理固件目录中的软件包索引和构建元数据
+        find ../bin/targets/ -type d -name packages -prune -exec rm -rf {} +
+        find ../bin/targets/ -type f \( -name "*.buildinfo" -o -name "sha256sums" -o -name "*.manifest" \) -delete
+
+        # 保持原来的 x86 combined 固件筛选方式
+        mapfile -d '' FIRMWARE_FILES < <(find ../bin/targets/ -type f -name "*combined*" -print0)
+        if [ "${#FIRMWARE_FILES[@]}" -eq 0 ]; then
+          echo "ERROR: 没有找到 x86 combined 固件文件"
+          exit 1
+        fi
+        cp -f "${FIRMWARE_FILES[@]}" ./firmware/
+
+        # 同时兼容新格式 APK 和旧格式 IPK
+        mapfile -d '' PACKAGE_FILES < <(
+          find ../bin/packages/ -type f \( -name "*.apk" -o -name "*.ipk" \) -print0
+        )
+        if [ "${#PACKAGE_FILES[@]}" -eq 0 ]; then
+          echo "ERROR: 没有找到 APK 或 IPK 软件包"
+          exit 1
+        fi
+        echo "找到 ${#PACKAGE_FILES[@]} 个 APK/IPK 软件包"
+        cp -f "${PACKAGE_FILES[@]}" ./package/
+
+        # 在 package 目录内生成压缩包，保留原始软件包文件
+        tar -czf ./package/Packages_APK_IPK.tar.gz --exclude=Packages_APK_IPK.tar.gz -C ./package .
+
+        echo "===== Artifact summary ====="
+        find ./firmware -maxdepth 1 -type f -printf '%f\n' | head -n 30
+        ls -lh ./package/Packages_APK_IPK.tar.gz
 
     - name: Deliver package
       uses: actions/upload-artifact@v4
       with:
-        name: Docker_IPK ${{ env.FILE_DATE }}
+        name: x86_Packages_APK_IPK ${{ env.FILE_DATE }}
         path: ./openwrt/bin/package/
 
     - name: Deliver firmware
@@ -564,11 +616,8 @@ jobs:
     - name: Organize files
       id: organize
       run: |
-        cd openwrt/bin/package/
-        tar -zcvf IPK.tar.gz *
-        mv -f IPK.tar.gz ../firmware/
-        cd ../firmware/
-        rm -rf packages
+        set -euo pipefail
+        cd openwrt/bin/firmware/
         echo "FIRMWARE=$PWD" >> $GITHUB_ENV
         echo "{status}={success}" >> $GITHUB_OUTPUT
 
