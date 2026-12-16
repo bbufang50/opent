@@ -288,8 +288,9 @@ jobs:
         echo "找到 ${#PACKAGE_FILES[@]} 个 APK/IPK 软件包"
         cp -f "${PACKAGE_FILES[@]}" ./package/
 
-        # 在 package 目录内生成压缩包，保留原始软件包文件
-        tar -czf ./package/Packages_APK_IPK.tar.gz --exclude=Packages_APK_IPK.tar.gz -C ./package .
+        # 先在 package 目录外生成压缩包，避免 tar 把正在写入的压缩包自身也读进去
+        tar -czf ./Packages_APK_IPK.tar.gz -C ./package .
+        mv -f ./Packages_APK_IPK.tar.gz ./package/Packages_APK_IPK.tar.gz
 
         echo "===== Artifact summary ====="
         find ./firmware -maxdepth 1 -type f -printf '%f\n' | head -n 30
@@ -594,8 +595,9 @@ jobs:
         echo "找到 ${#PACKAGE_FILES[@]} 个 APK/IPK 软件包"
         cp -f "${PACKAGE_FILES[@]}" ./package/
 
-        # 在 package 目录内生成压缩包，保留原始软件包文件
-        tar -czf ./package/Packages_APK_IPK.tar.gz --exclude=Packages_APK_IPK.tar.gz -C ./package .
+        # 先在 package 目录外生成压缩包，避免 tar 把正在写入的压缩包自身也读进去
+        tar -czf ./Packages_APK_IPK.tar.gz -C ./package .
+        mv -f ./Packages_APK_IPK.tar.gz ./package/Packages_APK_IPK.tar.gz
 
         echo "===== Artifact summary ====="
         find ./firmware -maxdepth 1 -type f -printf '%f\n' | head -n 30
