@@ -198,13 +198,12 @@ jobs:
         make defconfig
 
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
-        # 例如 target/linux/x86/Makefile -> KERNEL_PATCHVER=6.18，
-        # include/kernel-6.18 -> LINUX_VERSION-6.18 = .66，最终得到 6.18.66。
+        # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
         TARGET_BOARD=$(sed -n 's/^CONFIG_TARGET_BOARD="\([^"]*\)"/\1/p' .config | head -n 1)
         TARGET_SUBTARGET=$(sed -n 's/^CONFIG_TARGET_SUBTARGET="\([^"]*\)"/\1/p' .config | head -n 1)
         TARGET_MAKEFILE="target/linux/${TARGET_BOARD}/Makefile"
-        KERNEL_VERSION="unknown"
-        KERNEL_PATCHVER="unknown"
+        KERNEL_VERSION=""
+        KERNEL_PATCHVER=""
 
         if [ -f "$TARGET_MAKEFILE" ]; then
           if grep -q '^CONFIG_TESTING_KERNEL=y' .config; then
@@ -228,8 +227,11 @@ jobs:
         echo "TARGET_SUBTARGET=${TARGET_SUBTARGET:-unknown}"
         echo "KERNEL_PATCHVER=${KERNEL_PATCHVER}"
         echo "KERNEL_VERSION=${KERNEL_VERSION}"
-        if [ "$KERNEL_VERSION" = "unknown" ]; then
-          echo "WARNING: 无法从 LEDE 源码读取完整内核版本；仅命名使用 unknown，不影响编译。"
+        # 版本只用于后续命名；必须在编译前确认成功，避免编译数小时后才发现版本读取失败。
+        if [[ ! "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "ERROR: 无法从当前 LEDE 源码读取完整内核版本。"
+          echo "TARGET_BOARD=$TARGET_BOARD, KERNEL_PATCHVER=$KERNEL_PATCHVER, KERNEL_SUFFIX=${KERNEL_SUFFIX:-empty}"
+          exit 1
         fi
         echo "KERNEL_VERSION=$KERNEL_VERSION" >> "$GITHUB_ENV"
         echo "KERNEL_PATCHVER=$KERNEL_PATCHVER" >> "$GITHUB_ENV"
@@ -288,6 +290,7 @@ jobs:
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV || true
         BUILD_ID=$(git rev-parse --short=7 HEAD)
         BUILD_TIME=$(date +"%Y%m%d-%H%M%S")
+        echo "BUILD_TIME=$BUILD_TIME" >> "$GITHUB_ENV"
 
         # 内核版本已在 Download package 阶段从 LEDE 源码读取，此处不再扫描编译产物。
         echo "本次内核版本标识：${KERNEL_VERSION:-unknown}"
@@ -568,13 +571,12 @@ jobs:
         make defconfig
 
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
-        # 例如 target/linux/x86/Makefile -> KERNEL_PATCHVER=6.18，
-        # include/kernel-6.18 -> LINUX_VERSION-6.18 = .66，最终得到 6.18.66。
+        # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
         TARGET_BOARD=$(sed -n 's/^CONFIG_TARGET_BOARD="\([^"]*\)"/\1/p' .config | head -n 1)
         TARGET_SUBTARGET=$(sed -n 's/^CONFIG_TARGET_SUBTARGET="\([^"]*\)"/\1/p' .config | head -n 1)
         TARGET_MAKEFILE="target/linux/${TARGET_BOARD}/Makefile"
-        KERNEL_VERSION="unknown"
-        KERNEL_PATCHVER="unknown"
+        KERNEL_VERSION=""
+        KERNEL_PATCHVER=""
 
         if [ -f "$TARGET_MAKEFILE" ]; then
           if grep -q '^CONFIG_TESTING_KERNEL=y' .config; then
@@ -598,8 +600,11 @@ jobs:
         echo "TARGET_SUBTARGET=${TARGET_SUBTARGET:-unknown}"
         echo "KERNEL_PATCHVER=${KERNEL_PATCHVER}"
         echo "KERNEL_VERSION=${KERNEL_VERSION}"
-        if [ "$KERNEL_VERSION" = "unknown" ]; then
-          echo "WARNING: 无法从 LEDE 源码读取完整内核版本；仅命名使用 unknown，不影响编译。"
+        # 版本只用于后续命名；必须在编译前确认成功，避免编译数小时后才发现版本读取失败。
+        if [[ ! "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "ERROR: 无法从当前 LEDE 源码读取完整内核版本。"
+          echo "TARGET_BOARD=$TARGET_BOARD, KERNEL_PATCHVER=$KERNEL_PATCHVER, KERNEL_SUFFIX=${KERNEL_SUFFIX:-empty}"
+          exit 1
         fi
         echo "KERNEL_VERSION=$KERNEL_VERSION" >> "$GITHUB_ENV"
         echo "KERNEL_PATCHVER=$KERNEL_PATCHVER" >> "$GITHUB_ENV"
@@ -658,6 +663,7 @@ jobs:
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV || true
         BUILD_ID=$(git rev-parse --short=7 HEAD)
         BUILD_TIME=$(date +"%Y%m%d-%H%M%S")
+        echo "BUILD_TIME=$BUILD_TIME" >> "$GITHUB_ENV"
 
         # 内核版本已在 Download package 阶段从 LEDE 源码读取，此处不再扫描编译产物。
         echo "本次内核版本标识：${KERNEL_VERSION:-unknown}"
