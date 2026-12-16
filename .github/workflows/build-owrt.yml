@@ -196,6 +196,44 @@ jobs:
         set -e
         cd openwrt
         make defconfig
+
+        # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
+        # 例如 target/linux/x86/Makefile -> KERNEL_PATCHVER=6.18，
+        # include/kernel-6.18 -> LINUX_VERSION-6.18 = .66，最终得到 6.18.66。
+        TARGET_BOARD=$(sed -n 's/^CONFIG_TARGET_BOARD="\([^"]*\)"/\1/p' .config | head -n 1)
+        TARGET_SUBTARGET=$(sed -n 's/^CONFIG_TARGET_SUBTARGET="\([^"]*\)"/\1/p' .config | head -n 1)
+        TARGET_MAKEFILE="target/linux/${TARGET_BOARD}/Makefile"
+        KERNEL_VERSION="unknown"
+        KERNEL_PATCHVER="unknown"
+
+        if [ -f "$TARGET_MAKEFILE" ]; then
+          if grep -q '^CONFIG_TESTING_KERNEL=y' .config; then
+            KERNEL_PATCHVER=$(sed -nE 's/^[[:space:]]*KERNEL_TESTING_PATCHVER[[:space:]]*:?=[[:space:]]*([^[:space:]#]+).*/\1/p' "$TARGET_MAKEFILE" | head -n 1)
+          else
+            KERNEL_PATCHVER=$(sed -nE 's/^[[:space:]]*KERNEL_PATCHVER[[:space:]]*:?=[[:space:]]*([^[:space:]#]+).*/\1/p' "$TARGET_MAKEFILE" | head -n 1)
+          fi
+        fi
+
+        if [ -n "$KERNEL_PATCHVER" ] && [ -f "include/kernel-${KERNEL_PATCHVER}" ]; then
+          KERNEL_SUFFIX=$(sed -nE "s/^LINUX_VERSION-${KERNEL_PATCHVER}[[:space:]]*=[[:space:]]*(.*)$/\1/p" "include/kernel-${KERNEL_PATCHVER}" | head -n 1 | tr -d '[:space:]')
+          if [[ "$KERNEL_SUFFIX" =~ ^\.[0-9]+$ ]]; then
+            KERNEL_VERSION="${KERNEL_PATCHVER}${KERNEL_SUFFIX}"
+          elif [[ "$KERNEL_SUFFIX" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            KERNEL_VERSION="$KERNEL_SUFFIX"
+          fi
+        fi
+
+        echo "===== 编译前内核版本识别 ====="
+        echo "TARGET_BOARD=${TARGET_BOARD:-unknown}"
+        echo "TARGET_SUBTARGET=${TARGET_SUBTARGET:-unknown}"
+        echo "KERNEL_PATCHVER=${KERNEL_PATCHVER}"
+        echo "KERNEL_VERSION=${KERNEL_VERSION}"
+        if [ "$KERNEL_VERSION" = "unknown" ]; then
+          echo "WARNING: 无法从 LEDE 源码读取完整内核版本；仅命名使用 unknown，不影响编译。"
+        fi
+        echo "KERNEL_VERSION=$KERNEL_VERSION" >> "$GITHUB_ENV"
+        echo "KERNEL_PATCHVER=$KERNEL_PATCHVER" >> "$GITHUB_ENV"
+
         make download -j$(nproc) || true
         # 删除下载失败的小文件
         find dl -size -1024c -exec ls -l {} \; || true
@@ -251,40 +289,9 @@ jobs:
         BUILD_ID=$(git rev-parse --short=7 HEAD)
         BUILD_TIME=$(date +"%Y%m%d-%H%M%S")
 
-        # 优先从 Linux 构建目录读取实际生成的 kernel.release
-        # 若该文件不存在，再从 APK/IPK 文件名尝试提取；命名失败不应中断已成功的固件编译
-        mapfile -t KERNEL_VERSIONS < <(
-          {
-            find build_dir -type f -path '*/include/config/kernel.release' -exec cat {} \; 2>/dev/null
-            find bin/targets bin/packages -type f \
-              \( -iname '*kernel*.apk' -o -iname '*kernel*.ipk' \) -printf '%f\n' 2>/dev/null \
-              | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' || true
-          } | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
-        )
-        if [ "${#KERNEL_VERSIONS[@]}" -eq 1 ]; then
-          KERNEL_VERSION="${KERNEL_VERSIONS[0]}"
-        elif [ "${#KERNEL_VERSIONS[@]}" -gt 1 ]; then
-          # 多个构建目录可能残留不同版本，优先读取 kernel.release 文件中的当前版本
-          mapfile -t RELEASE_VERSIONS < <(
-            find build_dir -type f -path '*/include/config/kernel.release' -exec cat {} \; 2>/dev/null \
-              | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
-          )
-          if [ "${#RELEASE_VERSIONS[@]}" -eq 1 ]; then
-            KERNEL_VERSION="${RELEASE_VERSIONS[0]}"
-          else
-            KERNEL_VERSION="unknown"
-            echo "WARNING: 无法唯一确定内核版本，Release 文件名将使用 unknown；不终止已完成的固件编译。"
-            printf '候选版本：%s\n' "${KERNEL_VERSIONS[*]}"
-          fi
-        else
-          KERNEL_VERSION="unknown"
-          echo "WARNING: 未找到内核版本，Release 文件名将使用 unknown；不终止已完成的固件编译。"
-        fi
-        echo "本次内核版本标识：$KERNEL_VERSION"
+        # 内核版本已在 Download package 阶段从 LEDE 源码读取，此处不再扫描编译产物。
+        echo "本次内核版本标识：${KERNEL_VERSION:-unknown}"
 
-        echo "BUILD_ID=$BUILD_ID" >> $GITHUB_ENV
-        echo "BUILD_TIME=$BUILD_TIME" >> $GITHUB_ENV
-        echo "KERNEL_VERSION=$KERNEL_VERSION" >> $GITHUB_ENV
         echo "FILE_DATE=$(date +"%Y-%m-%d")" >> $GITHUB_ENV
         echo "DATE=$(date +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
         echo "TAG_DATE=$BUILD_TIME" >> $GITHUB_ENV
@@ -381,8 +388,8 @@ jobs:
     - name: Upload OpenWrt Firmware to Release
       uses: ncipollo/release-action@v1
       with:
-        name: ARMv8-LEDE-${{ env.KERNEL_VERSION }}-${{ env.BUILD_TIME }}
-        tag: ARMv8-${{ env.KERNEL_VERSION }}-${{ env.BUILD_TIME }}
+        name: ARMv8-lede ${{ env.DATE }}
+        tag: ${{ env.TAG_DATE }}
         artifacts: ${{ env.PACKAGED_OUTPUTPATH }}/*.img.gz
         allowUpdates: true
         removeArtifacts: true
@@ -559,6 +566,44 @@ jobs:
         set -e
         cd openwrt
         make defconfig
+
+        # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
+        # 例如 target/linux/x86/Makefile -> KERNEL_PATCHVER=6.18，
+        # include/kernel-6.18 -> LINUX_VERSION-6.18 = .66，最终得到 6.18.66。
+        TARGET_BOARD=$(sed -n 's/^CONFIG_TARGET_BOARD="\([^"]*\)"/\1/p' .config | head -n 1)
+        TARGET_SUBTARGET=$(sed -n 's/^CONFIG_TARGET_SUBTARGET="\([^"]*\)"/\1/p' .config | head -n 1)
+        TARGET_MAKEFILE="target/linux/${TARGET_BOARD}/Makefile"
+        KERNEL_VERSION="unknown"
+        KERNEL_PATCHVER="unknown"
+
+        if [ -f "$TARGET_MAKEFILE" ]; then
+          if grep -q '^CONFIG_TESTING_KERNEL=y' .config; then
+            KERNEL_PATCHVER=$(sed -nE 's/^[[:space:]]*KERNEL_TESTING_PATCHVER[[:space:]]*:?=[[:space:]]*([^[:space:]#]+).*/\1/p' "$TARGET_MAKEFILE" | head -n 1)
+          else
+            KERNEL_PATCHVER=$(sed -nE 's/^[[:space:]]*KERNEL_PATCHVER[[:space:]]*:?=[[:space:]]*([^[:space:]#]+).*/\1/p' "$TARGET_MAKEFILE" | head -n 1)
+          fi
+        fi
+
+        if [ -n "$KERNEL_PATCHVER" ] && [ -f "include/kernel-${KERNEL_PATCHVER}" ]; then
+          KERNEL_SUFFIX=$(sed -nE "s/^LINUX_VERSION-${KERNEL_PATCHVER}[[:space:]]*=[[:space:]]*(.*)$/\1/p" "include/kernel-${KERNEL_PATCHVER}" | head -n 1 | tr -d '[:space:]')
+          if [[ "$KERNEL_SUFFIX" =~ ^\.[0-9]+$ ]]; then
+            KERNEL_VERSION="${KERNEL_PATCHVER}${KERNEL_SUFFIX}"
+          elif [[ "$KERNEL_SUFFIX" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            KERNEL_VERSION="$KERNEL_SUFFIX"
+          fi
+        fi
+
+        echo "===== 编译前内核版本识别 ====="
+        echo "TARGET_BOARD=${TARGET_BOARD:-unknown}"
+        echo "TARGET_SUBTARGET=${TARGET_SUBTARGET:-unknown}"
+        echo "KERNEL_PATCHVER=${KERNEL_PATCHVER}"
+        echo "KERNEL_VERSION=${KERNEL_VERSION}"
+        if [ "$KERNEL_VERSION" = "unknown" ]; then
+          echo "WARNING: 无法从 LEDE 源码读取完整内核版本；仅命名使用 unknown，不影响编译。"
+        fi
+        echo "KERNEL_VERSION=$KERNEL_VERSION" >> "$GITHUB_ENV"
+        echo "KERNEL_PATCHVER=$KERNEL_PATCHVER" >> "$GITHUB_ENV"
+
         make download -j$(nproc) || true
         # 删除下载失败的小文件
         find dl -size -1024c -exec ls -l {} \; || true
@@ -614,40 +659,9 @@ jobs:
         BUILD_ID=$(git rev-parse --short=7 HEAD)
         BUILD_TIME=$(date +"%Y%m%d-%H%M%S")
 
-        # 优先从 Linux 构建目录读取实际生成的 kernel.release
-        # 若该文件不存在，再从 APK/IPK 文件名尝试提取；命名失败不应中断已成功的固件编译
-        mapfile -t KERNEL_VERSIONS < <(
-          {
-            find build_dir -type f -path '*/include/config/kernel.release' -exec cat {} \; 2>/dev/null
-            find bin/targets bin/packages -type f \
-              \( -iname '*kernel*.apk' -o -iname '*kernel*.ipk' \) -printf '%f\n' 2>/dev/null \
-              | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' || true
-          } | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
-        )
-        if [ "${#KERNEL_VERSIONS[@]}" -eq 1 ]; then
-          KERNEL_VERSION="${KERNEL_VERSIONS[0]}"
-        elif [ "${#KERNEL_VERSIONS[@]}" -gt 1 ]; then
-          # 多个构建目录可能残留不同版本，优先读取 kernel.release 文件中的当前版本
-          mapfile -t RELEASE_VERSIONS < <(
-            find build_dir -type f -path '*/include/config/kernel.release' -exec cat {} \; 2>/dev/null \
-              | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
-          )
-          if [ "${#RELEASE_VERSIONS[@]}" -eq 1 ]; then
-            KERNEL_VERSION="${RELEASE_VERSIONS[0]}"
-          else
-            KERNEL_VERSION="unknown"
-            echo "WARNING: 无法唯一确定内核版本，Release 文件名将使用 unknown；不终止已完成的固件编译。"
-            printf '候选版本：%s\n' "${KERNEL_VERSIONS[*]}"
-          fi
-        else
-          KERNEL_VERSION="unknown"
-          echo "WARNING: 未找到内核版本，Release 文件名将使用 unknown；不终止已完成的固件编译。"
-        fi
-        echo "本次内核版本标识：$KERNEL_VERSION"
+        # 内核版本已在 Download package 阶段从 LEDE 源码读取，此处不再扫描编译产物。
+        echo "本次内核版本标识：${KERNEL_VERSION:-unknown}"
 
-        echo "BUILD_ID=$BUILD_ID" >> $GITHUB_ENV
-        echo "BUILD_TIME=$BUILD_TIME" >> $GITHUB_ENV
-        echo "KERNEL_VERSION=$KERNEL_VERSION" >> $GITHUB_ENV
         echo "FILE_DATE=$(date +"%Y-%m-%d")" >> $GITHUB_ENV
         echo "DATE=$(date +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
         echo "TAG_DATE=$BUILD_TIME" >> $GITHUB_ENV
