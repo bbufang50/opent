@@ -248,9 +248,29 @@ jobs:
         echo "{status}={success}" >> $GITHUB_OUTPUT || true
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV || true
+        BUILD_ID=$(git rev-parse --short=7 HEAD)
+        BUILD_TIME=$(date +"%Y%m%d-%H%M%S")
+
+        # 从本次实际生成的 kernel APK/IPK 文件名提取完整内核版本，例如 6.18.66
+        mapfile -t KERNEL_VERSIONS < <(
+          find bin/targets bin/packages -type f \
+            \( -name 'kernel_*.apk' -o -name 'kernel_*.ipk' \) -printf '%f\n' 2>/dev/null \
+            | sed -nE 's/^kernel_([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
+            | sort -u
+        )
+        if [ "${#KERNEL_VERSIONS[@]}" -ne 1 ]; then
+          echo "ERROR: 无法唯一确定本次内核版本，找到：${KERNEL_VERSIONS[*]:-无}"
+          exit 1
+        fi
+        KERNEL_VERSION="${KERNEL_VERSIONS[0]}"
+        echo "本次实际内核版本：$KERNEL_VERSION"
+
+        echo "BUILD_ID=$BUILD_ID" >> $GITHUB_ENV
+        echo "BUILD_TIME=$BUILD_TIME" >> $GITHUB_ENV
+        echo "KERNEL_VERSION=$KERNEL_VERSION" >> $GITHUB_ENV
         echo "FILE_DATE=$(date +"%Y-%m-%d")" >> $GITHUB_ENV
         echo "DATE=$(date +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
-        echo "TAG_DATE=$(date +"%m%d-%H%M%S")" >> $GITHUB_ENV
+        echo "TAG_DATE=$BUILD_TIME" >> $GITHUB_ENV
         df -hT "$BUILD_ROOT" /tmp || true
 
     # 编译结束后打印磁盘空间情况
@@ -265,34 +285,53 @@ jobs:
 
         mkdir -p ./firmware ./package
 
-        # 清理固件目录中的软件包索引和构建元数据
-        find ../bin/targets/ -type d -name packages -prune -exec rm -rf {} +
+        # 只清理固件元数据；保留 targets/*/packages 中的目标专用软件包
         find ../bin/targets/ -type f \( -name "*.buildinfo" -o -name "sha256sums" -o -name "*.manifest" \) -delete
 
-        # 收集 ARM 固件文件
-        mapfile -d '' TARGET_FILES < <(find ../bin/targets/ -type f -print0)
+        # 收集 ARM 固件文件，排除软件包目录，避免把 APK/IPK 当作固件
+        mapfile -d '' TARGET_FILES < <(
+          find ../bin/targets/ -type f ! -path '*/packages/*' \
+            ! -name "*.buildinfo" ! -name "sha256sums" ! -name "*.manifest" -print0
+        )
         if [ "${#TARGET_FILES[@]}" -eq 0 ]; then
           echo "ERROR: 没有找到 ARM 固件文件"
           exit 1
         fi
         cp -f "${TARGET_FILES[@]}" ./firmware/
 
-        # 同时兼容新格式 APK 和旧格式 IPK
+        # 收集 feeds 软件包和 target 专用软件包，兼容 APK/IPK
         mapfile -d '' PACKAGE_FILES < <(
-          find ../bin/packages/ -type f \( -name "*.apk" -o -name "*.ipk" \) -print0
+          find ../bin/packages/ ../bin/targets/ -type f \
+            \( -name "*.apk" -o -name "*.ipk" \) -print0
         )
         if [ "${#PACKAGE_FILES[@]}" -eq 0 ]; then
           echo "ERROR: 没有找到 APK 或 IPK 软件包"
           exit 1
         fi
-        echo "找到 ${#PACKAGE_FILES[@]} 个 APK/IPK 软件包"
+
+        # 扁平化收集时先检查重名，避免 cp 静默覆盖不同 feed 的同名包
+        declare -A SEEN_PACKAGES=()
+        for file in "${PACKAGE_FILES[@]}"; do
+          name=$(basename "$file")
+          if [[ -n "${SEEN_PACKAGES[$name]+x}" ]]; then
+            echo "ERROR: 发现同名软件包，拒绝覆盖：$name"
+            echo "  first: ${SEEN_PACKAGES[$name]}"
+            echo "  next:  $file"
+            exit 1
+          fi
+          SEEN_PACKAGES[$name]="$file"
+        done
+
+        echo "找到 ${#PACKAGE_FILES[@]} 个 APK/IPK 软件包（包含 target 专用包）"
         cp -f "${PACKAGE_FILES[@]}" ./package/
 
-        # 先在 package 目录外生成压缩包，避免 tar 把正在写入的压缩包自身也读进去
+        # 压缩包先写在 package 目录外，完成后再移入，避免 tar 读取自身
         tar -czf ./Packages_APK_IPK.tar.gz -C ./package .
         mv -f ./Packages_APK_IPK.tar.gz ./package/Packages_APK_IPK.tar.gz
 
         echo "===== Artifact summary ====="
+        echo "固件文件：${#TARGET_FILES[@]}"
+        echo "软件包文件：${#PACKAGE_FILES[@]}"
         find ./firmware -maxdepth 1 -type f -printf '%f\n' | head -n 30
         ls -lh ./package/Packages_APK_IPK.tar.gz
 
@@ -325,8 +364,8 @@ jobs:
     - name: Upload OpenWrt Firmware to Release
       uses: ncipollo/release-action@v1
       with:
-        name: ARMv8-lede ${{ env.DATE }}
-        tag: ${{ env.TAG_DATE }}
+        name: ARMv8-LEDE-${{ env.KERNEL_VERSION }}-${{ env.BUILD_TIME }}
+        tag: ARMv8-${{ env.KERNEL_VERSION }}-${{ env.BUILD_TIME }}
         artifacts: ${{ env.PACKAGED_OUTPUTPATH }}/*.img.gz
         allowUpdates: true
         removeArtifacts: true
@@ -555,9 +594,29 @@ jobs:
         echo "{status}={success}" >> $GITHUB_OUTPUT || true
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV || true
+        BUILD_ID=$(git rev-parse --short=7 HEAD)
+        BUILD_TIME=$(date +"%Y%m%d-%H%M%S")
+
+        # 从本次实际生成的 kernel APK/IPK 文件名提取完整内核版本，例如 6.18.66
+        mapfile -t KERNEL_VERSIONS < <(
+          find bin/targets bin/packages -type f \
+            \( -name 'kernel_*.apk' -o -name 'kernel_*.ipk' \) -printf '%f\n' 2>/dev/null \
+            | sed -nE 's/^kernel_([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
+            | sort -u
+        )
+        if [ "${#KERNEL_VERSIONS[@]}" -ne 1 ]; then
+          echo "ERROR: 无法唯一确定本次内核版本，找到：${KERNEL_VERSIONS[*]:-无}"
+          exit 1
+        fi
+        KERNEL_VERSION="${KERNEL_VERSIONS[0]}"
+        echo "本次实际内核版本：$KERNEL_VERSION"
+
+        echo "BUILD_ID=$BUILD_ID" >> $GITHUB_ENV
+        echo "BUILD_TIME=$BUILD_TIME" >> $GITHUB_ENV
+        echo "KERNEL_VERSION=$KERNEL_VERSION" >> $GITHUB_ENV
         echo "FILE_DATE=$(date +"%Y-%m-%d")" >> $GITHUB_ENV
         echo "DATE=$(date +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
-        echo "TAG_DATE=$(date +"%m%d-%H%M%S")" >> $GITHUB_ENV
+        echo "TAG_DATE=$BUILD_TIME" >> $GITHUB_ENV
         df -hT "$BUILD_ROOT" /tmp || true
 
     # 编译结束后打印磁盘空间情况
@@ -572,34 +631,63 @@ jobs:
 
         mkdir -p ./firmware ./package
 
-        # 清理固件目录中的软件包索引和构建元数据
-        find ../bin/targets/ -type d -name packages -prune -exec rm -rf {} +
+        # 只清理固件元数据；保留 targets/*/packages 中的目标专用软件包
         find ../bin/targets/ -type f \( -name "*.buildinfo" -o -name "sha256sums" -o -name "*.manifest" \) -delete
 
-        # 保持原来的 x86 combined 固件筛选方式
-        mapfile -d '' FIRMWARE_FILES < <(find ../bin/targets/ -type f -name "*combined*" -print0)
+        # 保留原来的 x86 combined 固件筛选方式
+        mapfile -d '' FIRMWARE_FILES < <(
+          find ../bin/targets/ -type f -name "*combined*" ! -path '*/packages/*' -print0
+        )
         if [ "${#FIRMWARE_FILES[@]}" -eq 0 ]; then
           echo "ERROR: 没有找到 x86 combined 固件文件"
           exit 1
         fi
         cp -f "${FIRMWARE_FILES[@]}" ./firmware/
 
-        # 同时兼容新格式 APK 和旧格式 IPK
+        # 统一 x86 固件文件名：架构-源码提交-编译时间-固件类型
+        shopt -s nullglob
+        for file in ./firmware/*combined-efi*.img.gz; do
+          mv -f "$file" "./firmware/x86_64-LEDE-${KERNEL_VERSION}-${BUILD_TIME}-combined-efi.img.gz"
+        done
+        # 只匹配普通 combined，避免再次匹配并覆盖刚改名的 EFI 文件
+        for file in ./firmware/*combined.img.gz; do
+          mv -f "$file" "./firmware/x86_64-LEDE-${KERNEL_VERSION}-${BUILD_TIME}-combined.img.gz"
+        done
+        shopt -u nullglob
+
+        # 收集 feeds 软件包和 target 专用软件包，兼容 APK/IPK
         mapfile -d '' PACKAGE_FILES < <(
-          find ../bin/packages/ -type f \( -name "*.apk" -o -name "*.ipk" \) -print0
+          find ../bin/packages/ ../bin/targets/ -type f \
+            \( -name "*.apk" -o -name "*.ipk" \) -print0
         )
         if [ "${#PACKAGE_FILES[@]}" -eq 0 ]; then
           echo "ERROR: 没有找到 APK 或 IPK 软件包"
           exit 1
         fi
-        echo "找到 ${#PACKAGE_FILES[@]} 个 APK/IPK 软件包"
+
+        # 扁平化收集时先检查重名，避免 cp 静默覆盖不同 feed 的同名包
+        declare -A SEEN_PACKAGES=()
+        for file in "${PACKAGE_FILES[@]}"; do
+          name=$(basename "$file")
+          if [[ -n "${SEEN_PACKAGES[$name]+x}" ]]; then
+            echo "ERROR: 发现同名软件包，拒绝覆盖：$name"
+            echo "  first: ${SEEN_PACKAGES[$name]}"
+            echo "  next:  $file"
+            exit 1
+          fi
+          SEEN_PACKAGES[$name]="$file"
+        done
+
+        echo "找到 ${#PACKAGE_FILES[@]} 个 APK/IPK 软件包（包含 target 专用包）"
         cp -f "${PACKAGE_FILES[@]}" ./package/
 
-        # 先在 package 目录外生成压缩包，避免 tar 把正在写入的压缩包自身也读进去
+        # 压缩包先写在 package 目录外，完成后再移入，避免 tar 读取自身
         tar -czf ./Packages_APK_IPK.tar.gz -C ./package .
         mv -f ./Packages_APK_IPK.tar.gz ./package/Packages_APK_IPK.tar.gz
 
         echo "===== Artifact summary ====="
+        echo "固件文件：${#FIRMWARE_FILES[@]}"
+        echo "软件包文件：${#PACKAGE_FILES[@]}"
         find ./firmware -maxdepth 1 -type f -printf '%f\n' | head -n 30
         ls -lh ./package/Packages_APK_IPK.tar.gz
 
@@ -612,7 +700,7 @@ jobs:
     - name: Deliver firmware
       uses: actions/upload-artifact@v4
       with:
-        name: Docker_firmware ${{ env.FILE_DATE }}
+        name: x86_64_firmware ${{ env.FILE_DATE }}
         path: ./openwrt/bin/firmware/
 
     - name: Organize files
@@ -626,8 +714,8 @@ jobs:
     - name: Upload OpenWrt Firmware to Release
       uses: ncipollo/release-action@v1
       with:
-        name: x86-lede-Docker ${{ env.PRODUCT_NAME }}${{ env.DATE }}
-        tag: ${{ env.TAG_DATE }}
+        name: x86_64-LEDE-${{ env.KERNEL_VERSION }}-${{ env.BUILD_TIME }}
+        tag: x86_64-${{ env.KERNEL_VERSION }}-${{ env.BUILD_TIME }}
         artifacts: ${{ env.FIRMWARE }}/*.img.gz
         allowUpdates: true
         removeArtifacts: true
