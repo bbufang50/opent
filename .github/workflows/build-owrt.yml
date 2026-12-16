@@ -251,19 +251,36 @@ jobs:
         BUILD_ID=$(git rev-parse --short=7 HEAD)
         BUILD_TIME=$(date +"%Y%m%d-%H%M%S")
 
-        # 从本次实际生成的 kernel APK/IPK 文件名提取完整内核版本，例如 6.18.66
+        # 优先从 Linux 构建目录读取实际生成的 kernel.release
+        # 若该文件不存在，再从 APK/IPK 文件名尝试提取；命名失败不应中断已成功的固件编译
         mapfile -t KERNEL_VERSIONS < <(
-          find bin/targets bin/packages -type f \
-            \( -name 'kernel_*.apk' -o -name 'kernel_*.ipk' \) -printf '%f\n' 2>/dev/null \
-            | sed -nE 's/^kernel_([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
-            | sort -u
+          {
+            find build_dir -type f -path '*/include/config/kernel.release' -exec cat {} \; 2>/dev/null
+            find bin/targets bin/packages -type f \
+              \( -iname '*kernel*.apk' -o -iname '*kernel*.ipk' \) -printf '%f\n' 2>/dev/null \
+              | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' || true
+          } | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
         )
-        if [ "${#KERNEL_VERSIONS[@]}" -ne 1 ]; then
-          echo "ERROR: 无法唯一确定本次内核版本，找到：${KERNEL_VERSIONS[*]:-无}"
-          exit 1
+        if [ "${#KERNEL_VERSIONS[@]}" -eq 1 ]; then
+          KERNEL_VERSION="${KERNEL_VERSIONS[0]}"
+        elif [ "${#KERNEL_VERSIONS[@]}" -gt 1 ]; then
+          # 多个构建目录可能残留不同版本，优先读取 kernel.release 文件中的当前版本
+          mapfile -t RELEASE_VERSIONS < <(
+            find build_dir -type f -path '*/include/config/kernel.release' -exec cat {} \; 2>/dev/null \
+              | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
+          )
+          if [ "${#RELEASE_VERSIONS[@]}" -eq 1 ]; then
+            KERNEL_VERSION="${RELEASE_VERSIONS[0]}"
+          else
+            KERNEL_VERSION="unknown"
+            echo "WARNING: 无法唯一确定内核版本，Release 文件名将使用 unknown；不终止已完成的固件编译。"
+            printf '候选版本：%s\n' "${KERNEL_VERSIONS[*]}"
+          fi
+        else
+          KERNEL_VERSION="unknown"
+          echo "WARNING: 未找到内核版本，Release 文件名将使用 unknown；不终止已完成的固件编译。"
         fi
-        KERNEL_VERSION="${KERNEL_VERSIONS[0]}"
-        echo "本次实际内核版本：$KERNEL_VERSION"
+        echo "本次内核版本标识：$KERNEL_VERSION"
 
         echo "BUILD_ID=$BUILD_ID" >> $GITHUB_ENV
         echo "BUILD_TIME=$BUILD_TIME" >> $GITHUB_ENV
@@ -597,19 +614,36 @@ jobs:
         BUILD_ID=$(git rev-parse --short=7 HEAD)
         BUILD_TIME=$(date +"%Y%m%d-%H%M%S")
 
-        # 从本次实际生成的 kernel APK/IPK 文件名提取完整内核版本，例如 6.18.66
+        # 优先从 Linux 构建目录读取实际生成的 kernel.release
+        # 若该文件不存在，再从 APK/IPK 文件名尝试提取；命名失败不应中断已成功的固件编译
         mapfile -t KERNEL_VERSIONS < <(
-          find bin/targets bin/packages -type f \
-            \( -name 'kernel_*.apk' -o -name 'kernel_*.ipk' \) -printf '%f\n' 2>/dev/null \
-            | sed -nE 's/^kernel_([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
-            | sort -u
+          {
+            find build_dir -type f -path '*/include/config/kernel.release' -exec cat {} \; 2>/dev/null
+            find bin/targets bin/packages -type f \
+              \( -iname '*kernel*.apk' -o -iname '*kernel*.ipk' \) -printf '%f\n' 2>/dev/null \
+              | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' || true
+          } | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
         )
-        if [ "${#KERNEL_VERSIONS[@]}" -ne 1 ]; then
-          echo "ERROR: 无法唯一确定本次内核版本，找到：${KERNEL_VERSIONS[*]:-无}"
-          exit 1
+        if [ "${#KERNEL_VERSIONS[@]}" -eq 1 ]; then
+          KERNEL_VERSION="${KERNEL_VERSIONS[0]}"
+        elif [ "${#KERNEL_VERSIONS[@]}" -gt 1 ]; then
+          # 多个构建目录可能残留不同版本，优先读取 kernel.release 文件中的当前版本
+          mapfile -t RELEASE_VERSIONS < <(
+            find build_dir -type f -path '*/include/config/kernel.release' -exec cat {} \; 2>/dev/null \
+              | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
+          )
+          if [ "${#RELEASE_VERSIONS[@]}" -eq 1 ]; then
+            KERNEL_VERSION="${RELEASE_VERSIONS[0]}"
+          else
+            KERNEL_VERSION="unknown"
+            echo "WARNING: 无法唯一确定内核版本，Release 文件名将使用 unknown；不终止已完成的固件编译。"
+            printf '候选版本：%s\n' "${KERNEL_VERSIONS[*]}"
+          fi
+        else
+          KERNEL_VERSION="unknown"
+          echo "WARNING: 未找到内核版本，Release 文件名将使用 unknown；不终止已完成的固件编译。"
         fi
-        KERNEL_VERSION="${KERNEL_VERSIONS[0]}"
-        echo "本次实际内核版本：$KERNEL_VERSION"
+        echo "本次内核版本标识：$KERNEL_VERSION"
 
         echo "BUILD_ID=$BUILD_ID" >> $GITHUB_ENV
         echo "BUILD_TIME=$BUILD_TIME" >> $GITHUB_ENV
