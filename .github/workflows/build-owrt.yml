@@ -41,7 +41,7 @@ jobs:
     - name: Free up space early
       uses: jlumbroso/free-disk-space@main
       with:
-        tool-cache: true      # 删除 tool-cache
+        preinstalled-runtimes: true  # 删除预装运行时，替代已弃用的 tool-cache
         android: true         # 删除 Android SDK
         dotnet: true          # 删除 dotnet SDK
         haskell: true         # 删除 Haskell
@@ -197,12 +197,9 @@ jobs:
         cd openwrt
         make defconfig
 
-        # 禁用有运行时错误的 luci-theme-design；必须放在 make defconfig 之后，防止配置重新启用。
-        sed -i '/^CONFIG_PACKAGE_luci-theme-design=/d' .config
-        printf '%s\n' '# CONFIG_PACKAGE_luci-theme-design is not set' >> .config
-        make defconfig
+        # Design 的禁用项直接维护在对应的 Build-*.config 中；这里仅做最终检查。
         if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
-          echo "ERROR: luci-theme-design 仍被选中，停止编译。"
+          echo "ERROR: luci-theme-design 仍被选中，请检查对应的 Build-*.config。"
           exit 1
         fi
         echo "已确认 luci-theme-design 未启用。"
@@ -462,7 +459,7 @@ jobs:
     - name: Free up space early
       uses: jlumbroso/free-disk-space@main
       with:
-        tool-cache: true      # 删除 tool-cache
+        preinstalled-runtimes: true  # 删除预装运行时，替代已弃用的 tool-cache
         android: true         # 删除 Android SDK
         dotnet: true          # 删除 dotnet SDK
         haskell: true         # 删除 Haskell
@@ -604,12 +601,9 @@ jobs:
         cd openwrt
         make defconfig
 
-        # 禁用有运行时错误的 luci-theme-design；必须放在 make defconfig 之后，防止配置重新启用。
-        sed -i '/^CONFIG_PACKAGE_luci-theme-design=/d' .config
-        printf '%s\n' '# CONFIG_PACKAGE_luci-theme-design is not set' >> .config
-        make defconfig
+        # Design 的禁用项直接维护在对应的 Build-*.config 中；这里仅做最终检查。
         if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
-          echo "ERROR: luci-theme-design 仍被选中，停止编译。"
+          echo "ERROR: luci-theme-design 仍被选中，请检查对应的 Build-*.config。"
           exit 1
         fi
         echo "已确认 luci-theme-design 未启用。"
