@@ -195,11 +195,31 @@ jobs:
       run: |
         set -e
         cd openwrt
+
+        # 保存 make defconfig 前的配置，用于判断 Design 是何时被选中的。
+        CONFIG_BEFORE=$(mktemp)
+        cp .config "$CONFIG_BEFORE"
+
+        echo "===== make defconfig 前：Design 配置 ====="
+        grep -n 'luci-theme-design' .config || echo "配置文件中没有 Design 项"
+
+        echo "===== 执行 make defconfig ====="
         make defconfig
 
-        # Design 的禁用项直接维护在对应的 Build-*.config 中；这里仅做最终检查。
-        if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
-          echo "ERROR: luci-theme-design 仍被选中，请检查对应的 Build-*.config。"
+        echo "===== make defconfig 后：Design 配置 ====="
+        grep -n 'luci-theme-design' .config || echo "配置文件中没有 Design 项"
+
+        echo "===== make defconfig 前后 Design 配置差异 ====="
+        diff -u "$CONFIG_BEFORE" .config | grep -C 3 'luci-theme-design' || true
+        rm -f "$CONFIG_BEFORE"
+
+        if grep -Eq '^CONFIG_PACKAGE_luci-theme-design=(y|m)$' .config; then
+          echo "ERROR: luci-theme-design 在 make defconfig 后仍处于启用状态。"
+          echo "===== 搜索相关 Kconfig / Makefile 引用（仅供定位，不代表已确认根因） ====="
+          grep -Rns \
+            --include='Makefile' --include='Kconfig*' --include='*.mk' \
+            -E 'luci-theme-design|select[[:space:]]+PACKAGE_luci-theme-design|imply[[:space:]]+PACKAGE_luci-theme-design' \
+            package feeds 2>/dev/null | head -n 100 || true
           exit 1
         fi
         echo "已确认 luci-theme-design 未启用。"
@@ -599,11 +619,31 @@ jobs:
       run: |
         set -e
         cd openwrt
+
+        # 保存 make defconfig 前的配置，用于判断 Design 是何时被选中的。
+        CONFIG_BEFORE=$(mktemp)
+        cp .config "$CONFIG_BEFORE"
+
+        echo "===== make defconfig 前：Design 配置 ====="
+        grep -n 'luci-theme-design' .config || echo "配置文件中没有 Design 项"
+
+        echo "===== 执行 make defconfig ====="
         make defconfig
 
-        # Design 的禁用项直接维护在对应的 Build-*.config 中；这里仅做最终检查。
-        if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
-          echo "ERROR: luci-theme-design 仍被选中，请检查对应的 Build-*.config。"
+        echo "===== make defconfig 后：Design 配置 ====="
+        grep -n 'luci-theme-design' .config || echo "配置文件中没有 Design 项"
+
+        echo "===== make defconfig 前后 Design 配置差异 ====="
+        diff -u "$CONFIG_BEFORE" .config | grep -C 3 'luci-theme-design' || true
+        rm -f "$CONFIG_BEFORE"
+
+        if grep -Eq '^CONFIG_PACKAGE_luci-theme-design=(y|m)$' .config; then
+          echo "ERROR: luci-theme-design 在 make defconfig 后仍处于启用状态。"
+          echo "===== 搜索相关 Kconfig / Makefile 引用（仅供定位，不代表已确认根因） ====="
+          grep -Rns \
+            --include='Makefile' --include='Kconfig*' --include='*.mk' \
+            -E 'luci-theme-design|select[[:space:]]+PACKAGE_luci-theme-design|imply[[:space:]]+PACKAGE_luci-theme-design' \
+            package feeds 2>/dev/null | head -n 100 || true
           exit 1
         fi
         echo "已确认 luci-theme-design 未启用。"
