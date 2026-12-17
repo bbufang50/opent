@@ -35,7 +35,7 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
 
     # 提前清理磁盘空间（删除一些预装的包和工具，释放空间）
     - name: Free up space early
@@ -196,6 +196,16 @@ jobs:
         set -e
         cd openwrt
         make defconfig
+
+        # 禁用有运行时错误的 luci-theme-design；必须放在 make defconfig 之后，防止配置重新启用。
+        sed -i '/^CONFIG_PACKAGE_luci-theme-design=/d' .config
+        printf '%s\n' '# CONFIG_PACKAGE_luci-theme-design is not set' >> .config
+        make defconfig
+        if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
+          echo "ERROR: luci-theme-design 仍被选中，停止编译。"
+          exit 1
+        fi
+        echo "已确认 luci-theme-design 未启用。"
 
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
         # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
@@ -363,13 +373,13 @@ jobs:
         ls -lh ./package/Packages_APK_IPK.tar.gz
 
     - name: Deliver package
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: ARMv8_Packages_APK_IPK ${{ env.FILE_DATE }}
         path: ./openwrt/bin/package/
 
     - name: Deliver firmware
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: ARMv8_firmware ${{ env.FILE_DATE }}
         path: ./openwrt/bin/firmware/
@@ -388,11 +398,35 @@ jobs:
         openwrt_board: s905d_s912_s905x3-hk1
         openwrt_kernel: 6.18.y
 
+    # 统一 ARM 固件名称，保留设备型号，并与 x86 使用相同的版本/时间格式。
+    - name: Rename ARM firmware
+      run: |
+        set -euo pipefail
+        : "${PACKAGED_OUTPUTPATH:?PACKAGED_OUTPUTPATH 未由打包步骤提供}"
+        shopt -s nullglob
+        files=("${PACKAGED_OUTPUTPATH}"/*.img.gz)
+        if [ "${#files[@]}" -eq 0 ]; then
+          echo "ERROR: 打包目录中没有找到 ARM img.gz 固件。"
+          exit 1
+        fi
+        for file in "${files[@]}"; do
+          base=$(basename "$file")
+          if [[ "$base" =~ ^openwrt_amlogic_(.+)_k[0-9].*\.img\.gz$ ]]; then
+            device="${BASH_REMATCH[1]}"
+          else
+            echo "ERROR: 无法识别 ARM 固件设备型号：$base"
+            exit 1
+          fi
+          new_name="ARMv8-LEDE-${KERNEL_VERSION}-${BUILD_TIME}-${device}.img.gz"
+          mv -f "$file" "${PACKAGED_OUTPUTPATH}/${new_name}"
+          echo "ARM 固件名称：$new_name"
+        done
+
     - name: Upload OpenWrt Firmware to Release
       uses: ncipollo/release-action@v1
       with:
-        name: ARMv8-lede ${{ env.DATE }}
-        tag: ${{ env.TAG_DATE }}
+        name: ARMv8-LEDE-${{ env.KERNEL_VERSION }}-${{ env.BUILD_TIME }}
+        tag: ARMv8-${{ env.KERNEL_VERSION }}-${{ env.BUILD_TIME }}
         artifacts: ${{ env.PACKAGED_OUTPUTPATH }}/*.img.gz
         allowUpdates: true
         removeArtifacts: true
@@ -422,7 +456,7 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
 
     # 提前清理磁盘空间（删除一些预装的包和工具，释放空间）
     - name: Free up space early
@@ -569,6 +603,16 @@ jobs:
         set -e
         cd openwrt
         make defconfig
+
+        # 禁用有运行时错误的 luci-theme-design；必须放在 make defconfig 之后，防止配置重新启用。
+        sed -i '/^CONFIG_PACKAGE_luci-theme-design=/d' .config
+        printf '%s\n' '# CONFIG_PACKAGE_luci-theme-design is not set' >> .config
+        make defconfig
+        if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
+          echo "ERROR: luci-theme-design 仍被选中，停止编译。"
+          exit 1
+        fi
+        echo "已确认 luci-theme-design 未启用。"
 
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
         # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
@@ -746,13 +790,13 @@ jobs:
         ls -lh ./package/Packages_APK_IPK.tar.gz
 
     - name: Deliver package
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: x86_Packages_APK_IPK ${{ env.FILE_DATE }}
         path: ./openwrt/bin/package/
 
     - name: Deliver firmware
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: x86_64_firmware ${{ env.FILE_DATE }}
         path: ./openwrt/bin/firmware/
