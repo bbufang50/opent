@@ -182,20 +182,4 @@ ls -l package/feeds/*/sing-box
 readlink -f package/feeds/small/sing-box
 grep '^PKG_UPSTREAM_VERSION' feeds/small/sing-box/Makefile
 
-# 放宽 HomeProxy 对 sing-box 的修订号要求
-sed -i 's/sing-box (>=1.15.0_alpha13-r2)/sing-box (>=1.15.0_alpha13)/' \
-    feeds/small/luci-app-homeproxy/Makefile
-
-echo "===== HomeProxy sing-box 依赖检查 ====="
-grep 'LUCI_EXTRA_DEPENDS' \
-    feeds/small/luci-app-homeproxy/Makefile
-
-
-# 检查 FChomo 是否存在自依赖；若有，先在日志中定位，不自动改写上游 Makefile
-echo "===== FChomo dependency check ====="
-find feeds package -path '*/luci-app-fchomo/Makefile' -type f -print 2>/dev/null |
-while IFS= read -r f; do
-    echo "--- $f"
-    grep -nE '(^|[[:space:]])(LUCI_)?DEPENDS.*luci-app-fchomo|luci-app-fchomo.*(LUCI_)?DEPENDS' "$f" || true
-done
 
