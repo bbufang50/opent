@@ -215,6 +215,7 @@ jobs:
 
         if grep -Eq '^CONFIG_PACKAGE_luci-theme-design=(y|m)$' .config; then
           echo "ERROR: luci-theme-design 在 make defconfig 后仍处于启用状态。"
+          fi
 
         echo "===== Design 相关配置 ====="
         grep -nE 'luci-theme-design|luci-app-design-config' .config || true
@@ -655,6 +656,7 @@ jobs:
 
         if grep -Eq '^CONFIG_PACKAGE_luci-theme-design=(y|m)$' .config; then
           echo "ERROR: luci-theme-design 在 make defconfig 后仍处于启用状态。"
+          fi
 
         echo "===== Design 相关配置 ====="
         grep -nE 'luci-theme-design|luci-app-design-config' .config || true
