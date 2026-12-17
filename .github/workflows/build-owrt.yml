@@ -220,19 +220,21 @@ jobs:
         echo "===== Design 相关配置 ====="
         grep -nE 'luci-theme-design|luci-app-design-config' .config || true
 
-        echo "===== Build 配置文件中的相关项目 ====="
-        grep -nE 'luci-theme-design|luci-app-design-config' "$GITHUB_WORKSPACE/$CONFIG_FILE" || true
+        # Build-*.config 已在前面的步骤移动为 openwrt/.config，不能再用原路径读取。
+        echo "===== .config 中 design-config / Design 配置 ====="
+        grep -nE 'luci-theme-design|luci-app-design-config' .config || true
 
         echo "===== DIY 脚本中的相关项目 ====="
         grep -nE 'luci-theme-design|luci-app-design-config' "$GITHUB_WORKSPACE/$DIY_P2_SH" || true
 
-        echo "===== 源码中 DEFAULT_PACKAGES 的相关定义 ====="
-        grep -Rns --exclude-dir=.git \
-          -E 'DEFAULT_PACKAGES.*luci-theme-design|luci-theme-design.*DEFAULT_PACKAGES|CONFIG_DEFAULT_luci-theme-design' \
+        echo "===== 搜索 design-config 默认安装来源 ====="
+        grep -Rns --exclude-dir=.git --exclude-dir=tmp \
+          --exclude='.config' \
+          -E 'luci-app-design-config|CONFIG_DEFAULT_luci-app-design-config' \
           target package feeds 2>/dev/null | head -100 || true
 
         echo "===== design-config 插件的配置状态 ====="
-        grep -n 'CONFIG_PACKAGE_luci-app-design-config' .config || true
+        grep -nE '^CONFIG_(DEFAULT_|PACKAGE_)luci-app-design-config=' .config || true
 
         echo "===== Design 检查 ====="
         if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
@@ -661,19 +663,21 @@ jobs:
         echo "===== Design 相关配置 ====="
         grep -nE 'luci-theme-design|luci-app-design-config' .config || true
 
-        echo "===== Build 配置文件中的相关项目 ====="
-        grep -nE 'luci-theme-design|luci-app-design-config' "$GITHUB_WORKSPACE/$CONFIG_FILE" || true
+        # Build-*.config 已在前面的步骤移动为 openwrt/.config，不能再用原路径读取。
+        echo "===== .config 中 design-config / Design 配置 ====="
+        grep -nE 'luci-theme-design|luci-app-design-config' .config || true
 
         echo "===== DIY 脚本中的相关项目 ====="
         grep -nE 'luci-theme-design|luci-app-design-config' "$GITHUB_WORKSPACE/$DIY_P2_SH" || true
 
-        echo "===== 源码中 DEFAULT_PACKAGES 的相关定义 ====="
-        grep -Rns --exclude-dir=.git \
-          -E 'DEFAULT_PACKAGES.*luci-theme-design|luci-theme-design.*DEFAULT_PACKAGES|CONFIG_DEFAULT_luci-theme-design' \
+        echo "===== 搜索 design-config 默认安装来源 ====="
+        grep -Rns --exclude-dir=.git --exclude-dir=tmp \
+          --exclude='.config' \
+          -E 'luci-app-design-config|CONFIG_DEFAULT_luci-app-design-config' \
           target package feeds 2>/dev/null | head -100 || true
 
         echo "===== design-config 插件的配置状态 ====="
-        grep -n 'CONFIG_PACKAGE_luci-app-design-config' .config || true
+        grep -nE '^CONFIG_(DEFAULT_|PACKAGE_)luci-app-design-config=' .config || true
 
         echo "===== Design 检查 ====="
         if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
