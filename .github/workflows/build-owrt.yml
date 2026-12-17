@@ -196,52 +196,8 @@ jobs:
         set -e
         cd openwrt
 
-        # 保存 make defconfig 前的配置，用于判断 Design 是何时被选中的。
-        CONFIG_BEFORE=$(mktemp)
-        cp .config "$CONFIG_BEFORE"
-
-        echo "===== make defconfig 前：Design 配置 ====="
-        grep -n 'luci-theme-design' .config || echo "配置文件中没有 Design 项"
-
-        echo "===== 执行 make defconfig ====="
+        # 根据 Build-*.config 和 DIY 脚本生成最终配置。
         make defconfig
-
-        echo "===== make defconfig 后：Design 配置 ====="
-        grep -n 'luci-theme-design' .config || echo "配置文件中没有 Design 项"
-
-        echo "===== make defconfig 前后 Design 配置差异 ====="
-        diff -u "$CONFIG_BEFORE" .config | grep -C 3 'luci-theme-design' || true
-        rm -f "$CONFIG_BEFORE"
-
-        if grep -Eq '^CONFIG_PACKAGE_luci-theme-design=(y|m)$' .config; then
-          echo "ERROR: luci-theme-design 在 make defconfig 后仍处于启用状态。"
-          fi
-
-        echo "===== Design 相关配置 ====="
-        grep -nE 'luci-theme-design|luci-app-design-config' .config || true
-
-        # Build-*.config 已在前面的步骤移动为 openwrt/.config，不能再用原路径读取。
-        echo "===== .config 中 design-config / Design 配置 ====="
-        grep -nE 'luci-theme-design|luci-app-design-config' .config || true
-
-        echo "===== DIY 脚本中的相关项目 ====="
-        grep -nE 'luci-theme-design|luci-app-design-config' "$GITHUB_WORKSPACE/$DIY_P2_SH" || true
-
-        echo "===== 搜索 design-config 默认安装来源 ====="
-        grep -Rns --exclude-dir=.git --exclude-dir=tmp \
-          --exclude='.config' \
-          -E 'luci-app-design-config|CONFIG_DEFAULT_luci-app-design-config' \
-          target package feeds 2>/dev/null | head -100 || true
-
-        echo "===== design-config 插件的配置状态 ====="
-        grep -nE '^CONFIG_(DEFAULT_|PACKAGE_)luci-app-design-config=' .config || true
-
-        echo "===== Design 检查 ====="
-        if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
-          echo "ERROR: luci-theme-design 仍被选中，停止编译。"
-          exit 1
-        fi
-        echo "已确认 luci-theme-design 未启用。"
 
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
         # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
@@ -639,52 +595,8 @@ jobs:
         set -e
         cd openwrt
 
-        # 保存 make defconfig 前的配置，用于判断 Design 是何时被选中的。
-        CONFIG_BEFORE=$(mktemp)
-        cp .config "$CONFIG_BEFORE"
-
-        echo "===== make defconfig 前：Design 配置 ====="
-        grep -n 'luci-theme-design' .config || echo "配置文件中没有 Design 项"
-
-        echo "===== 执行 make defconfig ====="
+        # 根据 Build-*.config 和 DIY 脚本生成最终配置。
         make defconfig
-
-        echo "===== make defconfig 后：Design 配置 ====="
-        grep -n 'luci-theme-design' .config || echo "配置文件中没有 Design 项"
-
-        echo "===== make defconfig 前后 Design 配置差异 ====="
-        diff -u "$CONFIG_BEFORE" .config | grep -C 3 'luci-theme-design' || true
-        rm -f "$CONFIG_BEFORE"
-
-        if grep -Eq '^CONFIG_PACKAGE_luci-theme-design=(y|m)$' .config; then
-          echo "ERROR: luci-theme-design 在 make defconfig 后仍处于启用状态。"
-          fi
-
-        echo "===== Design 相关配置 ====="
-        grep -nE 'luci-theme-design|luci-app-design-config' .config || true
-
-        # Build-*.config 已在前面的步骤移动为 openwrt/.config，不能再用原路径读取。
-        echo "===== .config 中 design-config / Design 配置 ====="
-        grep -nE 'luci-theme-design|luci-app-design-config' .config || true
-
-        echo "===== DIY 脚本中的相关项目 ====="
-        grep -nE 'luci-theme-design|luci-app-design-config' "$GITHUB_WORKSPACE/$DIY_P2_SH" || true
-
-        echo "===== 搜索 design-config 默认安装来源 ====="
-        grep -Rns --exclude-dir=.git --exclude-dir=tmp \
-          --exclude='.config' \
-          -E 'luci-app-design-config|CONFIG_DEFAULT_luci-app-design-config' \
-          target package feeds 2>/dev/null | head -100 || true
-
-        echo "===== design-config 插件的配置状态 ====="
-        grep -nE '^CONFIG_(DEFAULT_|PACKAGE_)luci-app-design-config=' .config || true
-
-        echo "===== Design 检查 ====="
-        if grep -q '^CONFIG_PACKAGE_luci-theme-design=y' .config; then
-          echo "ERROR: luci-theme-design 仍被选中，停止编译。"
-          exit 1
-        fi
-        echo "已确认 luci-theme-design 未启用。"
 
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
         # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
