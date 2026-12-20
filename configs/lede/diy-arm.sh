@@ -68,6 +68,68 @@ rm -rf feeds/small/luci-app-ssr-plus
 set -e
 
 # ---------------------------
+# 修复 Linux 6.18.69+ ARM64 XOR NEON 模块打包依赖
+# 新内核模块名为 xor-neon-arm64.ko；旧版仍兼容 xor-neon.ko
+# ---------------------------
+LIB_MK="package/kernel/linux/modules/lib.mk"
+if [ -f "$LIB_MK" ]; then
+    python3 - "$LIB_MK" <<'PY'
+import pathlib, re, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+pattern = re.compile(
+    r"define KernelPackage/lib-xor\n.*?^endef",
+    re.M | re.S
+)
+match = pattern.search(text)
+if not match:
+    raise SystemExit("❌ 未找到 KernelPackage/lib-xor，停止编译，避免补丁静默失效")
+
+old = match.group(0)
+if "xor-neon-arm64.ko" in old:
+    print("ℹ️ lib-xor 已包含 xor-neon-arm64.ko，跳过重复修补")
+else:
+    new = """define KernelPackage/lib-xor
+  SUBMENU:=$(LIB_MENU)
+  TITLE:=XOR blocks algorithm support
+  HIDDEN:=1
+  KCONFIG:=CONFIG_XOR_BLOCKS
+ifneq ($(wildcard $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon-arm64.ko),)
+  FILES:= \\
+    $(LINUX_DIR)/lib/raid/xor/xor.ko@ge7.3 \\
+    $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon-arm64.ko
+  AUTOLOAD:=$(call AutoProbe,xor-neon-arm64 xor)
+else ifneq ($(wildcard $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon.ko),)
+  FILES:= \\
+    $(LINUX_DIR)/crypto/xor.ko \\
+    $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon.ko
+  AUTOLOAD:=$(call AutoProbe,xor-neon xor)
+else
+  FILES:=$(LINUX_DIR)/crypto/xor.ko@lt7.3 \\
+    $(LINUX_DIR)/lib/raid/xor/xor.ko@ge7.3
+  AUTOLOAD:=$(call AutoProbe,xor)
+endif
+endef"""
+    text = text[:match.start()] + new + text[match.end():]
+    path.write_text(text)
+    print("✅ 已为 lib-xor 添加 xor-neon-arm64.ko 兼容规则")
+
+check = path.read_text()
+block = pattern.search(check).group(0)
+if "xor-neon-arm64.ko" not in block:
+    raise SystemExit("❌ XOR 补丁验证失败")
+print("===== lib-xor 补丁检查 =====")
+for line in block.splitlines():
+    if "xor-neon" in line or "FILES:=" in line or "AUTOLOAD" in line:
+        print(line)
+PY
+else
+    echo "❌ 找不到 $LIB_MK，停止编译"
+    exit 1
+fi
+
+# ---------------------------
 # 补齐 Dockerman 所需的 luci-lib-docker
 # kenzo 的 luci-app-dockerman 声明依赖此独立软件包
 # ---------------------------
