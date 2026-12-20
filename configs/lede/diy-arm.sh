@@ -69,7 +69,7 @@ set -e
 
 # ---------------------------
 # 修复 Linux 6.18.69+ ARM64 XOR NEON 模块打包依赖
-# 新内核模块名为 xor-neon-arm64.ko；旧版仍兼容 xor-neon.ko
+# 6.18.69 稳定版回移植：新模块名为 xor-neon-arm64.ko，基础 xor.ko 仍在 crypto/；兼容旧版
 # ---------------------------
 LIB_MK="package/kernel/linux/modules/lib.mk"
 if [ -f "$LIB_MK" ]; then
@@ -87,8 +87,8 @@ if not match:
     raise SystemExit("❌ 未找到 KernelPackage/lib-xor，停止编译，避免补丁静默失效")
 
 old = match.group(0)
-if "xor-neon-arm64.ko" in old:
-    print("ℹ️ lib-xor 已包含 xor-neon-arm64.ko，跳过重复修补")
+if "xor-neon-arm64.ko" in old and "$(LINUX_DIR)/crypto/xor.ko" in old:
+    print("ℹ️ lib-xor 新旧模块及基础 xor.ko 规则均已正确，跳过重复修补")
 else:
     new = """define KernelPackage/lib-xor
   SUBMENU:=$(LIB_MENU)
@@ -97,7 +97,7 @@ else:
   KCONFIG:=CONFIG_XOR_BLOCKS
 ifneq ($(wildcard $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon-arm64.ko),)
   FILES:= \\
-    $(LINUX_DIR)/lib/raid/xor/xor.ko@ge7.3 \\
+    $(LINUX_DIR)/crypto/xor.ko \\
     $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon-arm64.ko
   AUTOLOAD:=$(call AutoProbe,xor-neon-arm64 xor)
 else ifneq ($(wildcard $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon.ko),)
@@ -117,8 +117,8 @@ endef"""
 
 check = path.read_text()
 block = pattern.search(check).group(0)
-if "xor-neon-arm64.ko" not in block:
-    raise SystemExit("❌ XOR 补丁验证失败")
+if "xor-neon-arm64.ko" not in block or "$(LINUX_DIR)/crypto/xor.ko" not in block:
+    raise SystemExit("❌ XOR 补丁验证失败：新 NEON 模块或基础 xor.ko 未纳入 FILES")
 print("===== lib-xor 补丁检查 =====")
 for line in block.splitlines():
     if "xor-neon" in line or "FILES:=" in line or "AUTOLOAD" in line:
