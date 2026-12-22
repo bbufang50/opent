@@ -199,6 +199,13 @@ jobs:
         # 根据 Build-*.config 和 DIY 脚本生成最终配置。
         make defconfig
 
+        # Perl 依赖诊断：记录最终配置及源码中的 Perl 模块定义（仅检查，不修改配置）。
+        echo "===== Perl diagnostic: final .config ====="
+        grep -iE 'perl|autocore' .config || true
+        echo "===== Perl diagnostic: package definitions ====="
+        grep -RniE 'strict\.pm|Time::HiRes|perlbase|PKG_NAME.*perl' package feeds \
+          --include='Makefile' --include='*.mk' 2>/dev/null | head -n 120 || true
+
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
         # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
         TARGET_BOARD=$(sed -n 's/^CONFIG_TARGET_BOARD="\([^"]*\)"/\1/p' .config | head -n 1)
@@ -287,6 +294,18 @@ jobs:
         df -hT "$BUILD_ROOT" /tmp || true
         echo -e "$(($(nproc)+1)) 线程编译"
         make -j$(($(nproc)+1)) || ( echo "多线程失败，回退到单线程编译 (带详细日志)"; make -j1 V=s )
+
+        # Perl 诊断：检查编译暂存根文件系统中是否实际包含核心模块及 cpustat。
+        echo "===== Perl diagnostic: staged rootfs files ====="
+        find staging_dir -type f \
+          \( -name 'strict.pm' -o -name 'utf8.pm' -o -name 'HiRes.pm' -o -name 'cpustat' -o -name 'fixcpufreq.pl' \) \
+          -print 2>/dev/null | sort || true
+        echo "===== Perl diagnostic: staged Perl directories ====="
+        find staging_dir -type d -path '*/usr/lib/perl5*' -print 2>/dev/null | sort || true
+        echo "===== Perl diagnostic: generated Perl packages ====="
+        find bin/packages bin/targets -type f \
+          \( -iname '*perl*.apk' -o -iname '*perl*.ipk' \) -print 2>/dev/null | sort || true
+
         echo "{status}={success}" >> $GITHUB_OUTPUT || true
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV || true
@@ -598,6 +617,13 @@ jobs:
         # 根据 Build-*.config 和 DIY 脚本生成最终配置。
         make defconfig
 
+        # Perl 依赖诊断：记录最终配置及源码中的 Perl 模块定义（仅检查，不修改配置）。
+        echo "===== Perl diagnostic: final .config ====="
+        grep -iE 'perl|autocore' .config || true
+        echo "===== Perl diagnostic: package definitions ====="
+        grep -RniE 'strict\.pm|Time::HiRes|perlbase|PKG_NAME.*perl' package feeds \
+          --include='Makefile' --include='*.mk' 2>/dev/null | head -n 120 || true
+
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
         # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
         TARGET_BOARD=$(sed -n 's/^CONFIG_TARGET_BOARD="\([^"]*\)"/\1/p' .config | head -n 1)
@@ -686,6 +712,18 @@ jobs:
         df -hT "$BUILD_ROOT" /tmp || true
         echo -e "$(($(nproc)+1)) 线程编译"
         make -j$(($(nproc)+1)) || ( echo "多线程失败，回退到单线程编译 (带详细日志)"; make -j1 V=s )
+
+        # Perl 诊断：检查编译暂存根文件系统中是否实际包含核心模块及 cpustat。
+        echo "===== Perl diagnostic: staged rootfs files ====="
+        find staging_dir -type f \
+          \( -name 'strict.pm' -o -name 'utf8.pm' -o -name 'HiRes.pm' -o -name 'cpustat' -o -name 'fixcpufreq.pl' \) \
+          -print 2>/dev/null | sort || true
+        echo "===== Perl diagnostic: staged Perl directories ====="
+        find staging_dir -type d -path '*/usr/lib/perl5*' -print 2>/dev/null | sort || true
+        echo "===== Perl diagnostic: generated Perl packages ====="
+        find bin/packages bin/targets -type f \
+          \( -iname '*perl*.apk' -o -iname '*perl*.ipk' \) -print 2>/dev/null | sort || true
+
         echo "{status}={success}" >> $GITHUB_OUTPUT || true
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME || true
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV || true
