@@ -206,7 +206,7 @@ jobs:
         grep -RniE 'strict\.pm|Time::HiRes|perlbase|PKG_NAME.*perl' package feeds \
           --include='Makefile' --include='*.mk' 2>/dev/null | head -n 120 || true
         
-        grep -E 'CONFIG_PACKAGE_(perl|perlbase-essential|perlbase-utf8|perlbase-time)=' .config || true
+        grep -E 'CONFIG_PACKAGE_(perl|perlbase-essential|perlbase-utf8|perlbase-time|perlbase-xsloader)=' .config || true
         
         # 在编译前从 LEDE 源码读取本目标实际配置的完整内核版本。
         # 从目标 Makefile 读取内核系列，再从 include/kernel-* 读取完整补丁版本。
