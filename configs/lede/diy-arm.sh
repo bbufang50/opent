@@ -67,6 +67,77 @@ rm -rf feeds/small/luci-app-ssr-plus
 
 set -e
 
+
+# ---------------------------
+# 修复概览页在线用户数及在线主机红绿灯
+# ARM / x86 单网口单臂路由：LAN 固定使用 eth0
+# ---------------------------
+python3 <<'PY_ONLINE_STATUS_PATCH'
+from pathlib import Path
+import sys
+
+roots = [Path("package"), Path("feeds")]
+
+def find_unique(predicate, description):
+    matches = []
+    for root in roots:
+        if root.exists():
+            for path in root.rglob("*"):
+                if path.is_file():
+                    try:
+                        content = path.read_text(errors="ignore")
+                    except (OSError, UnicodeError):
+                        continue
+                    if predicate(path, content):
+                        matches.append(path)
+    matches = list(dict.fromkeys(matches))
+    if len(matches) != 1:
+        raise SystemExit(
+            f"❌ {description}定位异常：找到 {len(matches)} 个候选文件："
+            + ", ".join(map(str, matches[:10]))
+        )
+    return matches[0]
+
+# 1. rpcd 后台：在线用户数只统计 LAN 的有效 IPv4 ARP 项
+rpc = find_unique(
+    lambda p, s: p.name == "luci"
+    and "getOnlineUsers" in s
+    and "open('/proc/net/arp'" in s
+    and "br-lan)$" in s,
+    "getOnlineUsers 后台代码"
+)
+rpc_text = rpc.read_text()
+old_rpc = "br-lan)$"
+if rpc_text.count(old_rpc) != 1:
+    raise SystemExit("❌ getOnlineUsers 中 br-lan 条件数量异常，停止编译")
+rpc_text = rpc_text.replace(old_rpc, "eth0)$", 1)
+rpc.write_text(rpc_text)
+print(f"✅ 在线用户数统计已改为 eth0：{rpc}")
+
+# 2. LuCI 在线主机表：ARP 在线设备识别使用 eth0
+dhcp = find_unique(
+    lambda p, s: p.name == "40_dhcp.js"
+    and "arpLeases(arp)" in s
+    and "fields[5]!='br-lan'" in s,
+    "40_dhcp.js 在线主机代码"
+)
+dhcp_text = dhcp.read_text()
+old_js = "fields[5]!='br-lan'"
+if dhcp_text.count(old_js) != 1:
+    raise SystemExit("❌ 在线主机 br-lan 条件数量异常，停止编译")
+dhcp_text = dhcp_text.replace(old_js, "fields[5]!='eth0'", 1)
+dhcp.write_text(dhcp_text)
+print(f"✅ 在线主机检测已改为 eth0：{dhcp}")
+
+# 3. 验证两处修改确实落盘
+if "eth0)$" not in rpc.read_text():
+    raise SystemExit("❌ 在线用户数补丁验证失败")
+if "fields[5]!='eth0'" not in dhcp.read_text():
+    raise SystemExit("❌ 在线主机补丁验证失败")
+print("✅ 在线用户数与在线主机状态两处补丁验证通过")
+PY_ONLINE_STATUS_PATCH
+
+
 # ---------------------------
 # 修复 Linux 6.18.69+ ARM64 XOR NEON 模块打包依赖
 # 6.18.69 稳定版回移植：新模块名为 xor-neon-arm64.ko，基础 xor.ko 仍在 crypto/；兼容旧版
