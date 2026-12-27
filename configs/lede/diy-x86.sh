@@ -63,76 +63,115 @@ rm -rf feeds/small/luci-app-ssr-plus
 
 set -e
 
-
 # ---------------------------
 # 修复概览页在线用户数及在线主机红绿灯
 # ARM / x86 单网口单臂路由：LAN 固定使用 eth0
 # ---------------------------
 python3 <<'PY_ONLINE_STATUS_PATCH'
 from pathlib import Path
-import sys
+import re
 
 roots = [Path("package"), Path("feeds")]
 
-def find_unique(predicate, description):
-    matches = []
+def source_files(filename):
+    found = []
     for root in roots:
         if root.exists():
-            for path in root.rglob("*"):
-                if path.is_file():
-                    try:
-                        content = path.read_text(errors="ignore")
-                    except (OSError, UnicodeError):
-                        continue
-                    if predicate(path, content):
-                        matches.append(path)
-    matches = list(dict.fromkeys(matches))
-    if len(matches) != 1:
-        raise SystemExit(
-            f"❌ {description}定位异常：找到 {len(matches)} 个候选文件："
-            + ", ".join(map(str, matches[:10]))
-        )
-    return matches[0]
+            found.extend(p for p in root.rglob(filename) if p.is_file())
+    return list(dict.fromkeys(found))
 
-# 1. rpcd 后台：在线用户数只统计 LAN 的有效 IPv4 ARP 项
-rpc = find_unique(
-    lambda p, s: p.name == "luci"
-    and "getOnlineUsers" in s
-    and "open('/proc/net/arp'" in s
-    and "br-lan)$" in s,
-    "getOnlineUsers 后台代码"
-)
-rpc_text = rpc.read_text()
-old_rpc = "br-lan)$"
-if rpc_text.count(old_rpc) != 1:
-    raise SystemExit("❌ getOnlineUsers 中 br-lan 条件数量异常，停止编译")
-rpc_text = rpc_text.replace(old_rpc, "eth0)$", 1)
-rpc.write_text(rpc_text)
-print(f"✅ 在线用户数统计已改为 eth0：{rpc}")
+# 1. 修复 rpcd 后台在线用户数统计。
+rpc_candidates = []
+for path in source_files("luci"):
+    try:
+        data = path.read_text()
+    except (OSError, UnicodeError):
+        continue
+    if "getOnlineUsers" in data and "open('/proc/net/arp'" in data:
+        rpc_candidates.append((path, data))
 
-# 2. LuCI 在线主机表：ARP 在线设备识别使用 eth0
-dhcp = find_unique(
-    lambda p, s: p.name == "40_dhcp.js"
-    and "arpLeases(arp)" in s
-    and "fields[5]!='br-lan'" in s,
-    "40_dhcp.js 在线主机代码"
-)
-dhcp_text = dhcp.read_text()
-old_js = "fields[5]!='br-lan'"
-if dhcp_text.count(old_js) != 1:
-    raise SystemExit("❌ 在线主机 br-lan 条件数量异常，停止编译")
-dhcp_text = dhcp_text.replace(old_js, "fields[5]!='eth0'", 1)
-dhcp.write_text(dhcp_text)
-print(f"✅ 在线主机检测已改为 eth0：{dhcp}")
+if len(rpc_candidates) != 1:
+    raise SystemExit(
+        "❌ getOnlineUsers 后台文件定位异常："
+        + ", ".join(str(p) for p, _ in rpc_candidates)
+    )
 
-# 3. 验证两处修改确实落盘
-if "eth0)$" not in rpc.read_text():
-    raise SystemExit("❌ 在线用户数补丁验证失败")
-if "fields[5]!='eth0'" not in dhcp.read_text():
-    raise SystemExit("❌ 在线主机补丁验证失败")
-print("✅ 在线用户数与在线主机状态两处补丁验证通过")
+rpc, data = rpc_candidates[0]
+start = data.find("getOnlineUsers")
+end = data.find("\n        }\n};", start)
+if end < 0:
+    end = min(len(data), start + 3000)
+block = data[start:end]
+
+if "br-lan" in block:
+    block_new = block.replace("br-lan", "eth0")
+    data = data[:start] + block_new + data[end:]
+    rpc.write_text(data)
+    print(f"✅ 在线用户数统计已改为 eth0：{rpc}")
+elif "eth0" in block:
+    print(f"ℹ️ 在线用户数统计已经是 eth0：{rpc}")
+else:
+    raise SystemExit("❌ getOnlineUsers 中未找到可识别的 LAN 接口条件，停止编译")
+
+# 2. 修复 LuCI 在线主机列表 ARP 接口判断。
+js_candidates = []
+for path in source_files("40_dhcp.js"):
+    try:
+        data = path.read_text()
+    except (OSError, UnicodeError):
+        continue
+    if "arpLeases" in data:
+        js_candidates.append((path, data))
+
+if len(js_candidates) != 1:
+    raise SystemExit(
+        "❌ 40_dhcp.js 定位异常："
+        + ", ".join(str(p) for p, _ in js_candidates)
+    )
+
+js, data = js_candidates[0]
+match = re.search(r'arpLeases\s*\(\s*arp\s*\)\s*\{', data)
+if not match:
+    raise SystemExit(f"❌ 无法定位 arpLeases(arp) 函数：{js}")
+
+next_method = re.search(r'\n\s*[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{', data[match.end():])
+func_end = match.end() + next_method.start() if next_method else len(data)
+func = data[match.start():func_end]
+
+pattern = re.compile(r"(fields\s*\[\s*5\s*\]\s*!=\s*)(['\"])br-lan\2")
+if pattern.search(func):
+    func = pattern.sub(lambda m: m.group(1) + m.group(2) + "eth0" + m.group(2), func, count=1)
+    data = data[:match.start()] + func + data[func_end:]
+    js.write_text(data)
+    print(f"✅ 在线主机检测已改为 eth0：{js}")
+elif re.search(r"fields\s*\[\s*5\s*\]\s*!=\s*(['\"])eth0\1", func):
+    print(f"ℹ️ 在线主机检测已经是 eth0：{js}")
+else:
+    raise SystemExit(
+        f"❌ 已找到 {js}，但 arpLeases() 中接口判断格式与预期不同，停止编译"
+    )
+
+# 3. 最终验证。
+rpc_check = rpc.read_text()
+rpc_start = rpc_check.find("getOnlineUsers")
+rpc_end = rpc_check.find("\n        }\n};", rpc_start)
+rpc_block = rpc_check[rpc_start:rpc_end if rpc_end >= 0 else len(rpc_check)]
+if "eth0" not in rpc_block or "br-lan" in rpc_block:
+    raise SystemExit("❌ 在线用户数统计最终验证失败")
+
+js_check = js.read_text()
+js_match = re.search(r'arpLeases\s*\(\s*arp\s*\)\s*\{', js_check)
+js_next = re.search(r'\n\s*[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{', js_check[js_match.end():])
+js_end = js_match.end() + js_next.start() if js_next else len(js_check)
+js_func = js_check[js_match.start():js_end]
+if not re.search(r"fields\s*\[\s*5\s*\]\s*!=\s*(['\"])eth0\1", js_func):
+    raise SystemExit("❌ 在线主机检测最终验证失败")
+
+print("===== 在线状态修复检查 =====")
+print(f"RPC：{rpc}")
+print(f"DHCP：{js}")
+print("✅ 在线用户数与在线主机状态均已设置为 eth0")
 PY_ONLINE_STATUS_PATCH
-
 
 # ---------------------------
 # 补齐 Dockerman 所需的 luci-lib-docker
@@ -160,9 +199,9 @@ echo "✅ luci-lib-docker 已加入 package/luci-lib-docker"
 # 通用函数: 从指定仓库、commit 拉取某个目录
 fetch_repo_dir() {
     local REPO_URL=$1   # 仓库地址
-    local COMMIT=$2     # commit id
-    local SRC_DIR=$3    # 仓库里的目录 (例如 net/openssh)
-    local DEST_DIR=$4   # 本地目标目录 (例如 feeds/packages/net/openssh)
+    local COMMIT=$2    # commit id
+    local SRC_DIR=$3   # 仓库里的目录 (例如 net/openssh)
+    local DEST_DIR=$4  # 本地目标目录 (例如 feeds/packages/net/openssh)
 
     echo "固定 $SRC_DIR 到 $COMMIT 来自 $REPO_URL"
 
@@ -225,7 +264,7 @@ fetch_repo_dir() {
 #sed -i 's/^\s*$[(]call\sEnsureVendoredVersion/#&/' feeds/packages/utils/dockerd/Makefile
 
 sed -i '750a\
-                <tr><td width="33%">&#32534;&#35793;&#32773;&#58;&#32;&#83;&#105;&#108;</td><td><a href="https://t.me/passwall2" style="color: black;" target="_blank">&#32676;&#32452;&#38142;&#25509;</a></td></tr>\
+                <tr><td width="33%">&#32534;&#357译;&#32773;&#58;&#32;&#83;&#105;&#108;</td><td><a href="https://t.me/passwall2" style="color: black;" target="_blank">&#32676;&#32452;&#38142;&#25509;</a></td></tr>\
                 <tr><td width="33%">&#28304;&#30721;&#58;&#32;&#108;&#101;&#100;&#101;</td><td><a href="https://github.com/coolsnowwolf/lede" style="color: black;" target="_blank">&#28304;&#30721;&#38142;&#25509;</a></td></tr>
 ' package/lean/autocore/files/x86/index.htm
 
