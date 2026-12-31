@@ -64,6 +64,56 @@ rm -rf feeds/small/luci-app-ssr-plus
 set -e
 
 # ---------------------------
+# 修复 luci-app-amlogic 安装成功后按钮仍显示 Installing 的问题
+# 成功/失败关键字统一忽略大小写；只修改前端状态显示，不改刷机流程
+# ---------------------------
+python3 <<'PY_AMLOGIC_BUTTON_PATCH'
+from pathlib import Path
+
+roots = [Path("feeds"), Path("package")]
+candidates = []
+for root in roots:
+    if root.exists():
+        candidates.extend(
+            p for p in root.rglob("install.js")
+            if p.is_file()
+            and p.as_posix().endswith("/htdocs/luci-static/resources/view/amlogic/install.js")
+        )
+candidates = list(dict.fromkeys(candidates))
+
+if len(candidates) != 1:
+    raise SystemExit(
+        "❌ luci-app-amlogic install.js 定位异常："
+        + ", ".join(str(p) for p in candidates)
+    )
+
+path = candidates[0]
+data = path.read_text()
+
+old_success = "if(line.indexOf('Successfully')!==-1||line.indexOf('successful')!==-1){"
+new_success = "const statusLine=line.toLowerCase();if(statusLine.indexOf('successfully')!==-1||statusLine.indexOf('successful')!==-1){"
+old_fail = "else if(line.indexOf('Failed')!==-1||line.indexOf('failed')!==-1||line.indexOf('Error')!==-1||line.indexOf('error')!==-1){"
+new_fail = "else if(statusLine.indexOf('failed')!==-1||statusLine.indexOf('error')!==-1){"
+
+if new_success in data and new_fail in data:
+    print(f"ℹ️ 安装按钮状态补丁已经存在：{path}")
+else:
+    if data.count(old_success) != 1 or data.count(old_fail) != 1:
+        raise SystemExit(
+            f"❌ {path} 中原始成功/失败判断与预期不一致，停止编译，未写入补丁"
+        )
+    data = data.replace(old_success, new_success, 1)
+    data = data.replace(old_fail, new_fail, 1)
+    path.write_text(data)
+    print(f"✅ 已修复安装按钮状态判断：{path}")
+
+check = path.read_text()
+if new_success not in check or new_fail not in check:
+    raise SystemExit("❌ 安装按钮状态补丁最终验证失败")
+print("✅ luci-app-amlogic 安装按钮状态补丁验证通过")
+PY_AMLOGIC_BUTTON_PATCH
+
+# ---------------------------
 # 修复概览页在线用户数及在线主机红绿灯
 # ARM / x86 单网口单臂路由：LAN 固定使用 eth0
 # ---------------------------
