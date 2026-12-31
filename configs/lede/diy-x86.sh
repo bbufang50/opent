@@ -65,10 +65,11 @@ set -e
 
 # ---------------------------
 # 修复 luci-app-amlogic 安装成功后按钮仍显示 Installing 的问题
-# 成功/失败关键字统一忽略大小写；只修改前端状态显示，不改刷机流程
+# 兼容源码空格/换行差异；只修改前端状态显示，不改刷机流程
 # ---------------------------
 python3 <<'PY_AMLOGIC_BUTTON_PATCH'
 from pathlib import Path
+import re
 
 roots = [Path("feeds"), Path("package")]
 candidates = []
@@ -82,33 +83,30 @@ for root in roots:
 candidates = list(dict.fromkeys(candidates))
 
 if len(candidates) != 1:
-    raise SystemExit(
-        "❌ luci-app-amlogic install.js 定位异常："
-        + ", ".join(str(p) for p in candidates)
-    )
+    raise SystemExit("❌ luci-app-amlogic install.js 定位异常：" + ", ".join(map(str, candidates)))
 
 path = candidates[0]
 data = path.read_text()
 
-old_success = "if(line.indexOf('Successfully')!==-1||line.indexOf('successful')!==-1){"
-new_success = "const statusLine=line.toLowerCase();if(statusLine.indexOf('successfully')!==-1||statusLine.indexOf('successful')!==-1){"
-old_fail = "else if(line.indexOf('Failed')!==-1||line.indexOf('failed')!==-1||line.indexOf('Error')!==-1||line.indexOf('error')!==-1){"
-new_fail = "else if(statusLine.indexOf('failed')!==-1||statusLine.indexOf('error')!==-1){"
-
-if new_success in data and new_fail in data:
+# 已修复则保持不动，确保重复编译安全。
+if "const statusLine = line.toLowerCase();" in data and "statusLine.indexOf('successful')" in data and "statusLine.indexOf('failed')" in data:
     print(f"ℹ️ 安装按钮状态补丁已经存在：{path}")
 else:
-    if data.count(old_success) != 1 or data.count(old_fail) != 1:
-        raise SystemExit(
-            f"❌ {path} 中原始成功/失败判断与预期不一致，停止编译，未写入补丁"
-        )
-    data = data.replace(old_success, new_success, 1)
-    data = data.replace(old_fail, new_fail, 1)
+    success_pattern = re.compile(
+        r"if\s*\(\s*line\.indexOf\('Successfully'\)\s*!==\s*-1\s*\|\|\s*line\.indexOf\('successful'\)\s*!==\s*-1\s*\)\s*\{"
+    )
+    fail_pattern = re.compile(
+        r"else\s+if\s*\(\s*line\.indexOf\('Failed'\)\s*!==\s*-1\s*\|\|\s*line\.indexOf\('failed'\)\s*!==\s*-1\s*\|\|\s*line\.indexOf\('Error'\)\s*!==\s*-1\s*\|\|\s*line\.indexOf\('error'\)\s*!==\s*-1\s*\)\s*\{"
+    )
+    if len(success_pattern.findall(data)) != 1 or len(fail_pattern.findall(data)) != 1:
+        raise SystemExit(f"❌ {path} 的成功/失败判断结构与预期不同，停止编译，未写入补丁")
+    data = success_pattern.sub("const statusLine = line.toLowerCase();\n\t\t\t\t\tif (statusLine.indexOf('successful') !== -1) {", data, count=1)
+    data = fail_pattern.sub("else if (statusLine.indexOf('failed') !== -1 || statusLine.indexOf('error') !== -1) {", data, count=1)
     path.write_text(data)
     print(f"✅ 已修复安装按钮状态判断：{path}")
 
 check = path.read_text()
-if new_success not in check or new_fail not in check:
+if "const statusLine = line.toLowerCase();" not in check or "statusLine.indexOf('successful')" not in check or "statusLine.indexOf('failed')" not in check:
     raise SystemExit("❌ 安装按钮状态补丁最终验证失败")
 print("✅ luci-app-amlogic 安装按钮状态补丁验证通过")
 PY_AMLOGIC_BUTTON_PATCH
